@@ -1,0 +1,129 @@
+---
+title: "MTH6139 Time Series" 
+subtitle: "Coursework 1 -- Forecasting Life Expectancy in the United Kingdom Using Meta Prophet" 
+author: "Usman Abdulrauf" 
+date: "Spring term 2026" 
+output: 
+  html_document:
+    toc: true
+    toc_float: true
+    theme: spacelab 
+    highlight: tango
+---
+ 
+```{r, echo=FALSE}
+# This code will display the QMUL logo at the top right of the page
+# Do not change this code
+htmltools::img(src = knitr::image_uri("images/QMlogo.png"),
+               alt = 'logo',
+               style = 'position:absolute; top:0; right:0; padding:10px; width:20%;')
+```
+
+# Section 1: Introduction
+
+Life expectancy is a key variable in actuarial science as it affects the pricing of life insurance and the valuation of pension liabilities.
+
+In this project, I analyse historical life expectancy data for the United Kingdom obtained from the World Bank.
+
+The aim is to explore the historical trend and apply Meta's Prophet forecasting model to estimate future life expectancy values.
+
+# 1.1 Data
+
+The dataset used in this project was obtained from the World Bank database, which provides a wide range of economic and demographic indicators for countries around the world. In particular, the dataset contains annual life expectancy values for many countries starting from 1960. Life expectancy measures the average number of years a person is expected to live based on current mortality conditions, making it an important indicator of population health and longevity. For this analysis, the focus is placed on the United Kingdom in order to examine how life expectancy has evolved over time. This historical data allows us to analyse long term trends and apply time series forecasting techniques to estimate future life expectancy values.
+
+```{r message=FALSE, warning=FALSE, echo=FALSE}
+library(readr)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(prophet)
+```
+
+```{r message=FALSE, warning=FALSE, echo=FALSE}
+life_data_raw <- read_csv("Data/Life_Expectancy.csv", skip = 4, show_col_types = FALSE)
+```
+
+# 1.2 Preparing the UK data
+
+The World Bank dataset contains life expectancy data for many countries from 1960 onwards. For this project, I focus specifically on the United Kingdom in order to analyse how life expectancy has changed over time. The original dataset is organised with years as separate columns, so the first step is to extract the row corresponding to the UK. The life expectancy values for each year are then collected and converted into a time-series format. This involves creating a sequence of years from 1960 to 2023 and pairing each year with the corresponding life expectancy value. The year variable is then converted into a date format so that it can be used correctly in time series modelling. Finally, the cleaned data is stored in a new dataset containing two variables: the date (ds) and the life expectancy value (y), which is the format required for the Prophet forecasting model.
+
+```{r}
+uk_data <- life_data_raw[life_data_raw$`Country Name` == "United Kingdom", ]
+
+years <- 1960:2023
+values <- as.numeric(uk_data[1, as.character(years)])
+
+uk_life <- data.frame(
+  ds = as.Date(paste0(years, "-01-01")),
+  y = values
+)
+
+head(uk_life)
+```
+
+# 1.3 Exploratory Analysis
+
+```{r}
+ggplot(uk_life, aes(x = ds, y = y)) +
+  geom_line() +
+  labs(
+    title = "UK Life Expectancy Over Time",
+    x = "Year",
+    y = "Life Expectancy")
+```
+
+The chart shows a clear long-term upward trend in life expectancy in the United Kingdom from 1960 onwards. This reflects improvements in healthcare, living standards, and medical technology over time. Life expectancy increased steadily for several decades, although the rate of increase appears to slow slightly in the 2010s. A noticeable decline occurs around 2020, which coincides with the COVID-19 pandemic. The pandemic led to increased mortality in many countries, including the UK, which temporarily reduced average life expectancy. After this short disruption, the overall long-term pattern remains broadly upward.
+
+# 1.4 Moving Average Smoothing
+
+To better understand the underlying trend in the data, a moving average is applied to the life expectancy series. A moving average smooths short-term fluctuations by averaging neighbouring observations, making the long-term pattern easier to see. In this case, a five-year moving average is used. The smoothed series follows the same general upward trend as the original data but removes some of the smaller year-to-year variations. This helps highlight the gradual increase in life expectancy over the past several decades. The smoothing also makes the temporary dip around the COVID-19 period more visible relative to the longer-term trend. Techniques such as moving averages are commonly used in time series analysis to separate underlying trends from short-term noise.
+
+```{r warning=FALSE}
+uk_life$ma5 <- stats::filter(uk_life$y, rep(1/5,5), sides = 2)
+
+ggplot(uk_life, aes(x = ds)) +
+  geom_line(aes(y = y), colour = "grey60") +
+  geom_line(aes(y = ma5), colour = "blue", linewidth = 1) +
+  labs(
+    title = "UK Life Expectancy with 5-Year Moving Average",
+    x = "Year",
+    y = "Life Expectancy"
+  ) +
+  scale_x_date(date_labels = "%Y")
+```
+
+# Section 2: Prophet Model
+
+The Prophet model, developed by Meta, is used to forecast future values of the time series. It is a flexible time series model that decomposes data into components such as trend and seasonality. In this case, the model is applied to the UK life expectancy data to estimate future values based on the historical trend. Since the data is recorded annually, seasonal effects are not expected to be significant, and the model mainly captures the long-term trend. Prophet is particularly suitable for this analysis because it can handle smooth trends and is easy to implement. The model is fitted to the data and then used to generate forecasts for the next ten years. Forecasting life expectancy is particularly important in actuarial science, as future changes in longevity directly affect pension liabilities and life insurance pricing.
+
+```{r message=FALSE}
+life_model <- prophet(uk_life)
+
+future_life <- make_future_dataframe(life_model, periods = 10, freq = "year")
+
+life_forecast <- predict(life_model, future_life)
+```
+
+# 2.1 Forecast Results
+
+```{r}
+plot(life_model, life_forecast)
+```
+
+```{r warning=FALSE, message=FALSE}
+prophet_plot_components(life_model, life_forecast)
+```
+
+The forecast plot shows both the historical life expectancy data and the predicted future values generated by the Prophet model. The black points represent the observed data, while the blue line shows the fitted and forecasted values. The shaded region around the forecast represents the uncertainty interval, indicating the range within which future values are expected to lie.
+
+The model suggests that life expectancy in the United Kingdom will continue its long-term upward trend over the next ten years. This is consistent with the historical pattern observed in the data, although the rate of increase appears to slow slightly in recent years. The temporary decline around 2020, associated with the COVID-19 pandemic, is captured in the historical data but does not significantly alter the long-term trend.
+
+The component plots further break down the model into its underlying parts. The trend component shows a steady increase in life expectancy over time. Since the data is annual, there is no meaningful seasonal pattern, which explains why the seasonal component appears negligible.
+
+# 2.2 Model Discussion
+
+The Prophet model provides a good fit to the historical life expectancy data, capturing the overall upward trend observed in the United Kingdom. The forecasts are smooth and follow a similar pattern to the historical series, suggesting that the model is appropriate for this type of data. However, the model assumes that past trends will continue into the future, which may not always hold in practice. For example, unexpected events such as the COVID-19 pandemic can lead to temporary disruptions in life expectancy. Additionally, the model does not explicitly incorporate external factors such as healthcare policy or economic conditions. Despite these limitations, the model provides a useful and interpretable forecast of future life expectancy.
+
+# Conclusion
+
+In this project, UK life expectancy data from the World Bank was analysed using time series methods. The exploratory analysis showed a clear long-term upward trend, with a temporary decline around the COVID-19 period. A moving average was used to highlight the underlying trend by smoothing short-term fluctuations. The Prophet model was then applied to forecast future life expectancy values, suggesting that the overall upward trend is likely to continue in the coming years. While the model provides a useful approximation, it relies on historical patterns and may not fully capture unexpected future events. These results are relevant to actuarial science, as changes in life expectancy have important implications for pension liabilities and life insurance pricing.
